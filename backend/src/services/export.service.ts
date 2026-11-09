@@ -89,6 +89,48 @@ function lineDiscountSummary(
   return { discountAmount, discountPercent };
 }
 
+type DocMoneyLine = { label: string; value: string; bold?: boolean };
+
+function buildCustomerDocMoneyTotals(opts: {
+  items: Parameters<typeof lineDiscountSummary>[0];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  vatRate: number;
+  money: (n: number) => string;
+  extra?: DocMoneyLine[];
+}): DocMoneyLine[] {
+  const { discountAmount, discountPercent } = lineDiscountSummary(opts.items);
+  const payable = Number(opts.totalAmount);
+  const lines: DocMoneyLine[] = [];
+  if (discountAmount >= 1) {
+    lines.push({
+      label: 'Total Amount',
+      value: `KES ${opts.money(payable + discountAmount)}`,
+    });
+    lines.push({
+      label: 'Less Discount',
+      value: `${discountPercent.toFixed(2)}% | KES ${opts.money(discountAmount)}`,
+    });
+    lines.push({ label: 'After Discount', value: `KES ${opts.money(payable)}` });
+  } else {
+    lines.push({ label: 'Subtotal', value: `KES ${opts.money(Number(opts.subtotal))}` });
+  }
+  lines.push({
+    label: `VAT (${opts.vatRate}%)`,
+    value: `KES ${opts.money(Number(opts.taxAmount))}`,
+  });
+  lines.push({ label: 'Amount Payable', value: `KES ${opts.money(payable)}`, bold: true });
+  if (opts.extra?.length) lines.push(...opts.extra);
+  return lines;
+}
+
+function moneyTotalsLineCount(items: Parameters<typeof lineDiscountSummary>[0], extra = 0): number {
+  const { discountAmount } = lineDiscountSummary(items);
+  const base = discountAmount >= 1 ? 5 : 3;
+  return base + extra;
+}
+
 function addExcelCompanyLetterhead(
   workbook: ExcelJS.Workbook,
   sheet: ExcelJS.Worksheet,
@@ -424,7 +466,10 @@ export class ExportService {
         };
       });
 
-      const closingH = tableClosingHeight(3, Boolean(quotation.notes));
+      const closingH = tableClosingHeight(
+        moneyTotalsLineCount(quotation.items),
+        Boolean(quotation.notes)
+      );
       y = drawDocTable(
         doc,
         y,
@@ -444,25 +489,18 @@ export class ExportService {
       );
 
       y = ensureDocSpace(doc, y, closingH);
-      const { discountAmount, discountPercent } = lineDiscountSummary(quotation.items);
-      const payable = Number(quotation.totalAmount);
-      const totalLines: { label: string; value: string; bold?: boolean }[] = [];
-      if (discountAmount >= 1) {
-        totalLines.push({
-          label: 'Total Amount',
-          value: `KES ${money(payable + discountAmount)}`,
-        });
-        totalLines.push({
-          label: 'Less Discount',
-          value: `${discountPercent.toFixed(2)}% | KES ${money(discountAmount)}`,
-        });
-        totalLines.push({ label: 'After Discount', value: `KES ${money(payable)}` });
-      } else {
-        totalLines.push({ label: 'Subtotal', value: `KES ${money(Number(quotation.subtotal))}` });
-      }
-      totalLines.push({ label: `VAT (${vatRate}%)`, value: `KES ${money(Number(quotation.taxAmount))}` });
-      totalLines.push({ label: 'Amount Payable', value: `KES ${money(payable)}`, bold: true });
-      y = drawMoneyTotals(doc, y, totalLines);
+      y = drawMoneyTotals(
+        doc,
+        y,
+        buildCustomerDocMoneyTotals({
+          items: quotation.items,
+          subtotal: Number(quotation.subtotal),
+          taxAmount: Number(quotation.taxAmount),
+          totalAmount: Number(quotation.totalAmount),
+          vatRate,
+          money,
+        })
+      );
 
       if (quotation.notes) {
         doc.font('Helvetica').fontSize(8).fillColor(company.primaryColor || DOC_BLUE).text(`Notes: ${quotation.notes}`, PAGE_LEFT, y, {
@@ -582,7 +620,7 @@ export class ExportService {
         };
       });
 
-      const closingH = tableClosingHeight(3, Boolean(order.notes));
+      const closingH = tableClosingHeight(moneyTotalsLineCount(order.items), Boolean(order.notes));
       y = drawDocTable(
         doc,
         y,
@@ -602,11 +640,18 @@ export class ExportService {
       );
 
       y = ensureDocSpace(doc, y, closingH);
-      y = drawMoneyTotals(doc, y, [
-        { label: 'Subtotal', value: `KES ${money(Number(order.subtotal))}` },
-        { label: `VAT (${vatRate}%)`, value: `KES ${money(Number(order.taxAmount))}` },
-        { label: 'Total', value: `KES ${money(Number(order.totalAmount))}`, bold: true },
-      ]);
+      y = drawMoneyTotals(
+        doc,
+        y,
+        buildCustomerDocMoneyTotals({
+          items: order.items,
+          subtotal: Number(order.subtotal),
+          taxAmount: Number(order.taxAmount),
+          totalAmount: Number(order.totalAmount),
+          vatRate,
+          money,
+        })
+      );
 
       if (order.notes) {
         doc
