@@ -444,11 +444,25 @@ export class ExportService {
       );
 
       y = ensureDocSpace(doc, y, closingH);
-      y = drawMoneyTotals(doc, y, [
-        { label: 'Subtotal', value: `KES ${money(Number(quotation.subtotal))}` },
-        { label: `VAT (${vatRate}%)`, value: `KES ${money(Number(quotation.taxAmount))}` },
-        { label: 'Total', value: `KES ${money(Number(quotation.totalAmount))}`, bold: true },
-      ]);
+      const { discountAmount, discountPercent } = lineDiscountSummary(quotation.items);
+      const payable = Number(quotation.totalAmount);
+      const totalLines: { label: string; value: string; bold?: boolean }[] = [];
+      if (discountAmount >= 1) {
+        totalLines.push({
+          label: 'Total Amount',
+          value: `KES ${money(payable + discountAmount)}`,
+        });
+        totalLines.push({
+          label: 'Less Discount',
+          value: `${discountPercent.toFixed(2)}% | KES ${money(discountAmount)}`,
+        });
+        totalLines.push({ label: 'After Discount', value: `KES ${money(payable)}` });
+      } else {
+        totalLines.push({ label: 'Subtotal', value: `KES ${money(Number(quotation.subtotal))}` });
+      }
+      totalLines.push({ label: `VAT (${vatRate}%)`, value: `KES ${money(Number(quotation.taxAmount))}` });
+      totalLines.push({ label: 'Amount Payable', value: `KES ${money(payable)}`, bold: true });
+      y = drawMoneyTotals(doc, y, totalLines);
 
       if (quotation.notes) {
         doc.font('Helvetica').fontSize(8).fillColor(company.primaryColor || DOC_BLUE).text(`Notes: ${quotation.notes}`, PAGE_LEFT, y, {

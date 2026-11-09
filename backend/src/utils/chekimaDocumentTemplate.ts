@@ -315,22 +315,27 @@ function drawChekimaTradingTotals(
 ): number {
   const ink = bindDocInk(doc, company);
   const currency = input.currency || 'KES';
-  const total = Number(input.totalAmount) || 0;
+  /** Stored total is VAT-inclusive amount payable (after line discounts). */
+  const payable = Number(input.totalAmount) || 0;
   const tax = Number(input.taxAmount) || 0;
-  const discountAmt = Number(input.discountAmount) || 0;
+  const discountAmt = Math.max(0, Math.round(Number(input.discountAmount) || 0));
   const discountPct = Number(input.discountPercent) || 0;
-  const afterDiscount = Math.max(0, total - discountAmt);
+  const grossTotal = payable + discountAmt;
+  const hasDiscount = discountAmt >= 1;
 
-  const rows: { label: string; value: string; bold?: boolean; muted?: boolean }[] = [
-    { label: 'Total Amount', value: `${currency} ${money(total)}` },
-    {
+  const rows: { label: string; value: string; bold?: boolean; muted?: boolean }[] = [];
+  if (hasDiscount) {
+    rows.push({ label: 'Total Amount', value: `${currency} ${money(grossTotal)}` });
+    rows.push({
       label: 'Less Discount',
       value: `${discountPct.toFixed(2)} % | ${currency} ${money(discountAmt)}`,
-    },
-    { label: 'After Discount', value: `${currency} ${money(afterDiscount)}` },
-    { label: 'VAT Inclusive', value: `${currency} ${money(tax)}`, muted: true },
-    { label: 'Amount Payable', value: `${currency} ${money(total)}`, bold: true },
-  ];
+    });
+    rows.push({ label: 'After Discount', value: `${currency} ${money(payable)}` });
+  } else {
+    rows.push({ label: 'Total Amount', value: `${currency} ${money(payable)}` });
+  }
+  rows.push({ label: 'VAT Inclusive', value: `${currency} ${money(tax)}`, muted: true });
+  rows.push({ label: 'Amount Payable', value: `${currency} ${money(payable)}`, bold: true });
   if (input.paidAmount != null) {
     rows.push({ label: 'Paid', value: `${currency} ${money(Number(input.paidAmount))}` });
   }
