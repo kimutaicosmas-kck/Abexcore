@@ -79,9 +79,11 @@ export function QuotationForm({ onSuccess, onCancel, draftId: initialDraftId, ed
   const myBook = isSalesBookOwner(user?.role?.name);
   const canFilterBySalesPerson = !myBook;
 
-  const [draftId, setDraftId] = useState(
-    () => initialDraftId || readStoredDraftId(QUOTATION_DRAFT_STORAGE_KEY)
-  );
+  const [draftId, setDraftId] = useState(() => {
+    if (editId) return undefined;
+    if (initialDraftId) return initialDraftId;
+    return readStoredDraftId(QUOTATION_DRAFT_STORAGE_KEY);
+  });
   const [draftSavedAt, setDraftSavedAt] = useState<Date | null>(null);
   const [draftRestored, setDraftRestored] = useState(Boolean(initialDraftId));
   const [draftDiscarded, setDraftDiscarded] = useState(false);
@@ -92,6 +94,27 @@ export function QuotationForm({ onSuccess, onCancel, draftId: initialDraftId, ed
   const hydratedEditIdRef = useRef<string | undefined>(undefined);
   const isEditingPending = Boolean(editId);
 
+  useEffect(() => {
+    if (!editId) return;
+    sessionStorage.removeItem(QUOTATION_DRAFT_STORAGE_KEY);
+    setDraftId(undefined);
+    hydratedDraftIdRef.current = undefined;
+  }, [editId]);
+
+  const releaseStaleDraftId = useCallback(
+    (lostId?: string) => {
+      sessionStorage.removeItem(QUOTATION_DRAFT_STORAGE_KEY);
+      setDraftId(undefined);
+      setDraftRestored(false);
+      setDraftSavedAt(null);
+      hydratedDraftIdRef.current = undefined;
+      if (lostId) {
+        queryClient.removeQueries({ queryKey: ['quotation-draft', lostId] });
+      }
+    },
+    [queryClient]
+  );
+
   const { register, control, handleSubmit, watch, setValue, reset, getValues, formState: { errors } } =
     useForm<QuotationFormData>({
       resolver: zodResolver(quotationSchema),
@@ -101,17 +124,33 @@ export function QuotationForm({ onSuccess, onCancel, draftId: initialDraftId, ed
       },
     });
 
-  const { data: existingDraft, isLoading: draftLoading } = useQuery({
+  const { data: existingDraft, isLoading: draftLoading, isError: draftLoadFailed } = useQuery({
     queryKey: ['quotation-draft', draftId],
     queryFn: () => operationsApi.getQuotation(draftId!).then((r) => r.data.data as SalesQuotation),
     enabled: Boolean(draftId) && !editId,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
-  const { data: existingEdit, isLoading: editLoading } = useQuery({
+  const { data: existingEdit, isLoading: editLoading, isError: editLoadFailed } = useQuery({
     queryKey: ['quotation-edit', editId],
     queryFn: () => operationsApi.getQuotation(editId!).then((r) => r.data.data as SalesQuotation),
     enabled: Boolean(editId),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+
+  useEffect(() => {
+    if (!draftLoadFailed || !draftId) return;
+    releaseStaleDraftId(draftId);
+  }, [draftLoadFailed, draftId, releaseStaleDraftId]);
+
+  useEffect(() => {
+    if (!existingDraft || existingDraft.status === 'DRAFT') return;
+    releaseStaleDraftId(existingDraft.id);
+  }, [existingDraft, releaseStaleDraftId]);
 
   const hydrateQuotation = useCallback(
     (quotation: SalesQuotation) => {
@@ -308,6 +347,12 @@ export function QuotationForm({ onSuccess, onCancel, draftId: initialDraftId, ed
             discarding={discarding}
           />
         )
+      )}
+
+      {editLoadFailed && (
+        <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">
+          Quotation not found. It may have been deleted, finalized, or you may not have access.
+        </div>
       )}
 
       {mutation.isError && (

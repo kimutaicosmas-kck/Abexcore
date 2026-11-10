@@ -174,6 +174,17 @@ export function SalesPage() {
     (canCreate || canUpdate)
     && quote.status === 'PENDING'
     && !(quote.salesOrders?.length);
+
+  const openQuotationModal = (
+    mode: 'new' | 'continue' | 'edit',
+    id?: string
+  ) => {
+    setEditingQuotationId(undefined);
+    setEditingPendingQuoteId(undefined);
+    if (mode === 'continue' && id) setEditingQuotationId(id);
+    if (mode === 'edit' && id) setEditingPendingQuoteId(id);
+    setQuotationModalOpen(true);
+  };
   const canReassignOrder = (order: SalesOrder) =>
     !myBook
     && (canUpdate || canManageSalesTargets(user?.role?.name, hasPermission))
@@ -707,8 +718,7 @@ export function SalesPage() {
                   variant="secondary"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setEditingQuotationId(row.id as string);
-                    setQuotationModalOpen(true);
+                    openQuotationModal('continue', row.id as string);
                   }}
                 >
                   Continue
@@ -734,8 +744,7 @@ export function SalesPage() {
                 variant="secondary"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setEditingPendingQuoteId(row.id as string);
-                  setQuotationModalOpen(true);
+                  openQuotationModal('edit', row.id as string);
                 }}
               >
                 <Pencil className="h-3.5 w-3.5 mr-1" />
@@ -795,7 +804,7 @@ export function SalesPage() {
         )}
       </div>
     ) : activeTab === 1 && canCreate ? (
-      <Button size="sm" onClick={() => setQuotationModalOpen(true)}>
+      <Button size="sm" onClick={() => openQuotationModal('new')}>
         <Plus className="h-4 w-4 mr-1.5" />
         New Quotation
       </Button>
@@ -1099,7 +1108,7 @@ export function SalesPage() {
                 description="Create a quotation to send pricing to customers."
                 action={
                   canCreate ? (
-                    <Button onClick={() => setQuotationModalOpen(true)}>
+                    <Button onClick={() => openQuotationModal('new')}>
                       <Plus className="h-4 w-4 mr-2" />
                       New Quotation
                     </Button>
@@ -1143,6 +1152,13 @@ export function SalesPage() {
         size="xl"
       >
         <QuotationForm
+          key={
+            editingPendingQuoteId
+              ? `edit-${editingPendingQuoteId}`
+              : editingQuotationId
+                ? `draft-${editingQuotationId}`
+                : 'new'
+          }
           draftId={editingPendingQuoteId ? undefined : editingQuotationId}
           editId={editingPendingQuoteId}
           onSuccess={() => {
@@ -1422,8 +1438,7 @@ export function SalesPage() {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setEditingQuotationId(selectedQuote.id);
-                      setQuotationModalOpen(true);
+                      openQuotationModal('continue', selectedQuote.id);
                     }}
                   >
                     Continue
@@ -1456,8 +1471,7 @@ export function SalesPage() {
                 <Button
                   variant="secondary"
                   onClick={() => {
-                    setEditingPendingQuoteId(selectedQuote.id);
-                    setQuotationModalOpen(true);
+                    openQuotationModal('edit', selectedQuote.id);
                   }}
                 >
                   <Pencil className="h-4 w-4 mr-1.5" />
