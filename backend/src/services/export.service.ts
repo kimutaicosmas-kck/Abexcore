@@ -26,6 +26,7 @@ import {
   renderChekimaPdf,
   chekimaProductLineLabel,
   type ChekimaDocLine,
+  type ChekimaDocInput,
 } from '../utils/chekimaDocumentTemplate';
 import type {
   CustomerStatementResult,
@@ -289,9 +290,11 @@ export class ExportService {
               { label: 'Invoice No.', value: invoice.invoiceNumber },
               { label: 'Order / LPO', value: invoice.customerPoNumber || '—' },
             ];
+      const chekimaDocTitle: ChekimaDocInput['docTitle'] =
+        invoice.type === 'CREDIT_NOTE' ? 'Credit Note' : 'Invoice';
       return renderChekimaPdf({
         company,
-        docTitle: presentation.chekimaTitle,
+        docTitle: chekimaDocTitle,
         docNo: invoice.invoiceNumber,
         docDate: invoice.invoiceDate,
         customerName: customer?.name || '-',

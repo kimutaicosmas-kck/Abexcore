@@ -47,7 +47,7 @@ export type ChekimaDocLine = {
 
 export type ChekimaDocInput = {
   company: CompanyDocHeader & { tagline?: string };
-  docTitle: 'Quotation' | 'Sales Order' | 'Invoice';
+  docTitle: 'Quotation' | 'Sales Order' | 'Invoice' | 'Credit Note' | 'Debit Note';
   docNo: string;
   docDate: Date | string;
   customerName: string;
