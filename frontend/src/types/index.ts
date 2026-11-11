@@ -460,9 +460,13 @@ export interface Payment {
   paymentDate: string;
   createdAt?: string;
   adjustedAt?: string | null;
+  voidedAt?: string | null;
+  voidReason?: string | null;
   isReconciled?: boolean;
   editable?: boolean;
   editBlockedReason?: string | null;
+  voidable?: boolean;
+  voidBlockedReason?: string | null;
   /** True when payment date is in the same calendar week as the invoice date. */
   paidSameWeekAsInvoice?: boolean;
   /** True when payment date is in the same calendar month as the invoice date. */

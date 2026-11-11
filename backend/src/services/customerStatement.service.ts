@@ -105,7 +105,7 @@ async function aggregateCustomerPaymentCredits(
   const [allocations, legacyPayments] = await Promise.all([
     prisma.paymentAllocation.findMany({
       where: {
-        payment: { companyId, paymentDate: { lte: asOf } },
+        payment: { companyId, paymentDate: { lte: asOf }, voidedAt: null },
         invoice: { customerId: { in: customerIds }, type: 'SALES' },
       },
       select: {
@@ -117,6 +117,7 @@ async function aggregateCustomerPaymentCredits(
       where: {
         companyId,
         paymentDate: { lte: asOf },
+        voidedAt: null,
         invoiceId: { not: null },
         invoice: { customerId: { in: customerIds }, type: 'SALES' },
         allocations: { none: {} },
@@ -603,7 +604,11 @@ export class CustomerStatementService {
       }),
       prisma.paymentAllocation.findMany({
         where: {
-          payment: { companyId, ...(paymentDateFilter ? { paymentDate: paymentDateFilter } : {}) },
+          payment: {
+            companyId,
+            voidedAt: null,
+            ...(paymentDateFilter ? { paymentDate: paymentDateFilter } : {}),
+          },
           invoice: { customerId, type: 'SALES' },
         },
         select: {
@@ -624,6 +629,7 @@ export class CustomerStatementService {
       prisma.payment.findMany({
         where: {
           companyId,
+          voidedAt: null,
           ...(paymentDateFilter ? { paymentDate: paymentDateFilter } : {}),
           invoice: { customerId, type: 'SALES' },
           allocations: { none: {} },

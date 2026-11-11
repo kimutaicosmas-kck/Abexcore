@@ -746,6 +746,10 @@ export const updatePaymentSchema = z
     }
   });
 
+export const voidPaymentSchema = z.object({
+  voidReason: z.string().min(3, 'Enter a reason for voiding this payment'),
+});
+
 export const createExpenseSchema = z.object({
   expenseDate: z.string().optional(),
   categoryAccountId: z.string().uuid(),

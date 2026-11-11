@@ -28,6 +28,7 @@ import {
   CircleDollarSign,
   Download,
   Pencil,
+  Ban,
 } from 'lucide-react';
 import { financeApi } from '../services/api';
 import {
@@ -62,6 +63,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { downloadFile } from '../utils/download';
 import { getApiErrorMessage } from '../utils/apiError';
 import { isPaymentEditable } from '../utils/paymentEdit';
+import { isPaymentVoidable } from '../utils/paymentVoid';
 import { FinanceStats, FinanceOverview, Invoice, Payment } from '../types';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Title, Tooltip, Legend, Filler);
@@ -230,6 +232,8 @@ export function FinancePage() {
   const [selectedJournal, setSelectedJournal] = useState<Record<string, unknown> | null>(null);
   const [paymentForInvoiceId, setPaymentForInvoiceId] = useState<string | undefined>();
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
+  const [pendingVoidPayment, setPendingVoidPayment] = useState<Payment | null>(null);
+  const [voidReason, setVoidReason] = useState('');
   const [cashFlowDays, setCashFlowDays] = useState('30');
 
   const canCreate = hasPermission('finance:create');
@@ -352,6 +356,23 @@ export function FinancePage() {
       setInvoiceModalOpen(false);
       setEditingInvoiceId(undefined);
       setPendingDraftDiscard(null);
+    },
+  });
+
+  const voidPaymentMutation = useMutation({
+    mutationFn: () =>
+      financeApi.voidPayment(pendingVoidPayment!.id, { voidReason: voidReason.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice-detail'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-statement'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-balance-summary'] });
+      setPendingVoidPayment(null);
+      setVoidReason('');
     },
   });
 
@@ -632,7 +653,21 @@ export function FinancePage() {
   ];
 
   const paymentColumns = [
-    { key: 'paymentNumber', label: 'Payment #' },
+    {
+      key: 'paymentNumber',
+      label: 'Payment #',
+      render: (val: unknown, row: Record<string, unknown>) => {
+        const pay = row as unknown as Payment;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={pay.voidedAt ? 'text-slate-500 line-through' : 'font-medium text-slate-900'}>
+              {val as string}
+            </span>
+            {pay.voidedAt && <Badge variant="default">Voided</Badge>}
+          </div>
+        );
+      },
+    },
     {
       key: 'invoice',
       label: 'Invoice / Order',
@@ -723,7 +758,20 @@ export function FinancePage() {
     {
       key: 'amount',
       label: 'Amount',
-      render: (val: unknown) => <span className="font-semibold text-emerald-700">{formatCurrency(val as number)}</span>,
+      render: (val: unknown, row: Record<string, unknown>) => {
+        const pay = row as unknown as Payment;
+        return (
+          <span
+            className={
+              pay.voidedAt
+                ? 'text-slate-400 line-through tabular-nums'
+                : 'font-semibold text-emerald-700 tabular-nums'
+            }
+          >
+            {formatCurrency(val as number)}
+          </span>
+        );
+      },
     },
     { key: 'reference', label: 'Reference', render: (val: unknown) => (val as string) || '—' },
     ...(canUpdate
@@ -733,15 +781,31 @@ export function FinancePage() {
             label: '',
             render: (_: unknown, row: Record<string, unknown>) => {
               const pay = row as unknown as Payment;
-              if (pay.editable === false || !isPaymentEditable(pay)) return null;
+              if (pay.voidedAt) return null;
+              const showEdit = pay.editable !== false && isPaymentEditable(pay);
+              const showVoid = isPaymentVoidable(pay);
+              if (!showEdit && !showVoid) return null;
               return (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setEditingPaymentId(pay.id)}
-                >
-                  <Pencil className="h-4 w-4 mr-1" /> Edit
-                </Button>
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  {showEdit && (
+                    <Button size="sm" variant="ghost" onClick={() => setEditingPaymentId(pay.id)}>
+                      <Pencil className="h-4 w-4 mr-1" /> Edit
+                    </Button>
+                  )}
+                  {showVoid && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-red-700 hover:text-red-800"
+                      onClick={() => {
+                        setPendingVoidPayment(pay);
+                        setVoidReason('');
+                      }}
+                    >
+                      <Ban className="h-4 w-4 mr-1" /> Void
+                    </Button>
+                  )}
+                </div>
               );
             },
           },
@@ -1935,6 +1999,59 @@ export function FinancePage() {
               </table>
               </div>
             </Card>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!pendingVoidPayment}
+        onClose={() => {
+          if (voidPaymentMutation.isPending) return;
+          setPendingVoidPayment(null);
+          setVoidReason('');
+        }}
+        title="Void payment"
+        size="md"
+      >
+        {pendingVoidPayment && (
+          <div className="space-y-4">
+            <Alert variant="warning">
+              This reverses the accounting entry and restores invoice balance. The payment row stays
+              on file for audit (marked voided).
+            </Alert>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm">
+              <p className="font-semibold text-slate-900">{pendingVoidPayment.paymentNumber}</p>
+              <p className="text-slate-600 mt-0.5">{formatCurrency(Number(pendingVoidPayment.amount))}</p>
+            </div>
+            {voidPaymentMutation.isError && (
+              <Alert variant="error">{getApiErrorMessage(voidPaymentMutation.error)}</Alert>
+            )}
+            <Input
+              label="Reason for voiding *"
+              placeholder="e.g. Payment recorded twice in error"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button
+                variant="secondary"
+                disabled={voidPaymentMutation.isPending}
+                onClick={() => {
+                  setPendingVoidPayment(null);
+                  setVoidReason('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                loading={voidPaymentMutation.isPending}
+                disabled={voidReason.trim().length < 3}
+                onClick={() => voidPaymentMutation.mutate()}
+              >
+                Void payment
+              </Button>
+            </div>
           </div>
         )}
       </Modal>

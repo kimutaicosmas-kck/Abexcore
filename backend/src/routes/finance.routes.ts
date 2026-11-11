@@ -20,6 +20,7 @@ import {
   updateInvoiceItemsSchema,
   createPaymentSchema,
   updatePaymentSchema,
+  voidPaymentSchema,
   createJournalEntrySchema,
   salesByPersonQuerySchema,
   productsSoldQuerySchema,
@@ -1288,6 +1289,8 @@ router.get(
               },
             },
           },
+          statementLine: { select: { id: true } },
+          mpesaTransaction: { select: { id: true } },
         },
         orderBy: { paymentDate: 'desc' },
       }),
@@ -1295,6 +1298,7 @@ router.get(
     ]);
 
     const { isPaymentEditable } = await import('../utils/paymentEdit');
+    const { isPaymentVoidable, paymentVoidBlockedReason } = await import('../utils/paymentVoid');
     const data = rows.map((p) => {
       const invoiceDate = p.invoice?.invoiceDate ? new Date(p.invoice.invoiceDate) : null;
       const paidOn = new Date(p.paymentDate);
@@ -1304,7 +1308,10 @@ router.get(
         ...p,
         paidSameWeekAsInvoice,
         paidSameMonthAsInvoice,
-        editable: isPaymentEditable(p),
+        editable:
+          isPaymentEditable(p) && !p.statementLine && !p.mpesaTransaction,
+        voidable: isPaymentVoidable(p),
+        voidBlockedReason: paymentVoidBlockedReason(p),
       };
     });
 
@@ -2217,6 +2224,7 @@ router.get(
     );
 
     const { isPaymentEditable, paymentEditBlockedReason } = await import('../utils/paymentEdit');
+    const { isPaymentVoidable, paymentVoidBlockedReason } = await import('../utils/paymentVoid');
     const editBlockedReason =
       paymentEditBlockedReason(payment) ||
       (payment.statementLine
@@ -2232,8 +2240,30 @@ router.get(
         allocations,
         editable: isPaymentEditable(payment) && !payment.statementLine && !payment.mpesaTransaction,
         editBlockedReason,
+        voidable: isPaymentVoidable(payment),
+        voidBlockedReason: paymentVoidBlockedReason(payment),
       },
     });
+  })
+);
+
+router.post(
+  '/payments/:id/void',
+  authorize('finance:update'),
+  validate(voidPaymentSchema),
+  auditLog('finance', 'void', 'payment'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const id = getParam(req.params.id);
+    const { voidReason } = req.body as { voidReason: string };
+
+    const payment = await prisma.$transaction(async (tx) =>
+      FinancePaymentService.voidPayment(tx, id, {
+        voidReason,
+        voidedById: req.user!.id,
+      })
+    );
+
+    res.json({ success: true, data: payment, message: 'Payment voided' });
   })
 );
 

@@ -1020,4 +1020,137 @@ export class FinancePaymentService {
       },
     });
   }
+
+  static async voidPayment(
+    tx: TxClient,
+    paymentId: string,
+    opts: { voidReason: string; voidedById: string }
+  ) {
+    const payment = await tx.payment.findUnique({
+      where: { id: paymentId },
+      include: {
+        allocations: { include: { invoice: true } },
+        invoice: true,
+        statementLine: { select: { id: true } },
+        mpesaTransaction: { select: { id: true } },
+      },
+    });
+    if (!payment) throw new AppError('Payment not found', 404);
+
+    const { paymentVoidBlockedReason } = await import('../utils/paymentVoid');
+    const voidBlocked = paymentVoidBlockedReason(payment);
+    if (voidBlocked) throw new AppError(voidBlocked, 400);
+
+    const oldAllocations =
+      payment.allocations.length > 0
+        ? payment.allocations.map((a) => ({
+            invoiceId: a.invoiceId,
+            amount: Number(a.amount),
+            invoice: a.invoice,
+          }))
+        : payment.invoiceId && payment.invoice
+          ? [
+              {
+                invoiceId: payment.invoiceId,
+                amount: Number(payment.amount),
+                invoice: payment.invoice,
+              },
+            ]
+          : [];
+
+    if (oldAllocations.length === 0) {
+      throw new AppError('Payment has no invoice allocations to void', 400);
+    }
+
+    const { creditedAmountForInvoice, resolveSalesInvoiceStatus } = await import(
+      '../utils/invoiceBalance'
+    );
+
+    for (const alloc of oldAllocations) {
+      const invoice = await tx.invoice.findUnique({ where: { id: alloc.invoiceId } });
+      if (!invoice) continue;
+      const paidAmount = Math.max(0, Number(invoice.paidAmount) - alloc.amount);
+      await tx.invoice.update({
+        where: { id: alloc.invoiceId },
+        data: { paidAmount },
+      });
+      const refreshed = await tx.invoice.findUnique({ where: { id: alloc.invoiceId } });
+      if (!refreshed) continue;
+      const credited =
+        refreshed.type === 'SALES' ? await creditedAmountForInvoice(tx, refreshed.id) : 0;
+      const invStatus =
+        refreshed.type === 'SALES'
+          ? resolveSalesInvoiceStatus(refreshed, credited)
+          : paidAmount >= Number(refreshed.totalAmount)
+            ? 'PAID'
+            : paidAmount > 0.009
+              ? 'PARTIAL'
+              : 'UNPAID';
+      await tx.invoice.update({
+        where: { id: alloc.invoiceId },
+        data: { status: invStatus },
+      });
+    }
+
+    await tx.paymentAllocation.deleteMany({ where: { paymentId } });
+
+    const paymentEntries = await tx.journalEntry.findMany({
+      where: {
+        sourceId: payment.id,
+        sourceType: { in: ['PAYMENT', 'SUPPLIER_PAYMENT'] },
+      },
+    });
+    for (const entry of paymentEntries) {
+      const alreadyReversed = await tx.journalEntry.findFirst({
+        where: { reversalOfId: entry.id },
+      });
+      if (!alreadyReversed) {
+        await AccountingService.reverseJournalEntry(tx, entry.id, opts.voidReason);
+      }
+    }
+
+    const invoiceType = oldAllocations[0]!.invoice.type;
+    const customerId = oldAllocations.find((a) => a.invoice.customerId)?.invoice.customerId;
+
+    await tx.payment.update({
+      where: { id: paymentId },
+      data: {
+        voidedAt: new Date(),
+        voidReason: opts.voidReason,
+        voidedById: opts.voidedById,
+        invoiceId: null,
+      },
+    });
+
+    if (customerId && invoiceType === 'SALES') {
+      await syncCustomerCreditUsed(customerId, tx);
+    }
+
+    return tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            invoiceDate: true,
+            customer: { select: { name: true } },
+            supplier: { select: { name: true } },
+          },
+        },
+        allocations: {
+          include: {
+            invoice: {
+              select: {
+                id: true,
+                invoiceNumber: true,
+                customer: { select: { name: true } },
+                supplier: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
 }

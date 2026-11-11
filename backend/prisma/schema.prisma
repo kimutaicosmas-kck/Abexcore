@@ -1535,6 +1535,9 @@ model Payment {
   reconciledById String?      @map("reconciled_by_id")
   /** Set when a payment is adjusted; blocks further edits (fraud control). */
   adjustedAt    DateTime?     @map("adjusted_at")
+  voidedAt      DateTime?     @map("voided_at")
+  voidReason    String?       @db.Text @map("void_reason")
+  voidedById    String?       @map("voided_by_id")
   createdAt     DateTime      @default(now()) @map("created_at")
 
   invoice Invoice? @relation(fields: [invoiceId], references: [id])

@@ -132,7 +132,7 @@ export async function getMonthlyPaymentsReceived(
   const [allocSum, legacySum] = await Promise.all([
     prisma.paymentAllocation.aggregate({
       where: {
-        payment: { paymentDate: range },
+        payment: { paymentDate: range, voidedAt: null },
         invoice: salesInvoiceFilter,
       },
       _sum: { amount: true },
@@ -140,6 +140,7 @@ export async function getMonthlyPaymentsReceived(
     prisma.payment.aggregate({
       where: {
         paymentDate: range,
+        voidedAt: null,
         allocations: { none: {} },
         invoice: salesInvoiceFilter,
       },
@@ -162,11 +163,12 @@ export async function getTotalCollectionsReceived(
 
   const [allocSum, legacySum] = await Promise.all([
     prisma.paymentAllocation.aggregate({
-      where: { invoice: salesInvoiceFilter },
+      where: { payment: { voidedAt: null }, invoice: salesInvoiceFilter },
       _sum: { amount: true },
     }),
     prisma.payment.aggregate({
       where: {
+        voidedAt: null,
         allocations: { none: {} },
         invoice: salesInvoiceFilter,
       },
@@ -194,7 +196,7 @@ export async function getSameMonthInvoicedAndCollected(
   const [allocSum, legacySum] = await Promise.all([
     prisma.paymentAllocation.aggregate({
       where: {
-        payment: { paymentDate: paymentRange },
+        payment: { paymentDate: paymentRange, voidedAt: null },
         invoice: salesInvoiceFilter,
       },
       _sum: { amount: true },
@@ -202,6 +204,7 @@ export async function getSameMonthInvoicedAndCollected(
     prisma.payment.aggregate({
       where: {
         paymentDate: paymentRange,
+        voidedAt: null,
         allocations: { none: {} },
         invoice: salesInvoiceFilter,
       },

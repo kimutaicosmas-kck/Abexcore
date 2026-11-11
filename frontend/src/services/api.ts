@@ -487,6 +487,8 @@ export const financeApi = {
   listPayments: (params?: object) => api.get('/finance/payments', { params }),
   getPayment: (id: string) => api.get(`/finance/payments/${id}`),
   updatePayment: (id: string, data: object) => api.patch(`/finance/payments/${id}`, data),
+  voidPayment: (id: string, data: { voidReason: string }) =>
+    api.post(`/finance/payments/${id}/void`, data),
   moduleReport: (reportId: string, params?: object) =>
     api.get(`/finance/reports/module/${reportId}`, { params }),
   moduleReportExcelPath: (reportId: string) => `/finance/reports/module/${reportId}/excel`,

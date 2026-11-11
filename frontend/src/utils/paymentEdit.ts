@@ -4,10 +4,14 @@ export const PAYMENT_EDIT_WINDOW_MS = PAYMENT_EDIT_WINDOW_DAYS * 24 * 60 * 60 * 
 export type PaymentEditFields = {
   createdAt?: string;
   adjustedAt?: string | null;
+  voidedAt?: string | null;
   isReconciled?: boolean;
 };
 
 export function paymentEditBlockedReason(payment: PaymentEditFields): string | null {
+  if (payment.voidedAt) {
+    return 'This payment has been voided and cannot be edited.';
+  }
   if (payment.isReconciled) {
     return 'This payment is bank-reconciled. Unreconcile it before editing.';
   }
