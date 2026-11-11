@@ -45,6 +45,60 @@ function tableClosingHeight(totalLines: number, hasNotes = false): number {
   return totalLines * 14 + 16 + (hasNotes ? 36 : 0) + SIGNATURE_BLOCK_H;
 }
 
+function invoiceDocumentPresentation(type: string) {
+  if (type === 'CREDIT_NOTE') {
+    return {
+      headerBadge: 'CREDIT NOTE',
+      chekimaTitle: 'Credit Note',
+      displayType: 'Credit note',
+      numberLabel: 'Credit Note No.',
+      instruction: 'The following credit is issued to your account as indicated below.',
+      signatureInstruction:
+        'This credit note reduces the balance owing on the referenced sales invoice.',
+      showPaybill: false,
+      excelSubtitle: 'Credit Note',
+      worksheetName: 'Credit Note',
+    };
+  }
+  if (type === 'DEBIT_NOTE') {
+    return {
+      headerBadge: 'DEBIT NOTE',
+      chekimaTitle: 'Debit Note',
+      displayType: 'Debit note',
+      numberLabel: 'Debit Note No.',
+      instruction: 'The following additional charge is raised as indicated below.',
+      signatureInstruction: 'Please acknowledge receipt of this debit note.',
+      showPaybill: false,
+      excelSubtitle: 'Debit Note',
+      worksheetName: 'Debit Note',
+    };
+  }
+  if (type === 'PURCHASE') {
+    return {
+      headerBadge: 'PURCHASE INVOICE',
+      chekimaTitle: 'Purchase Invoice',
+      displayType: 'Purchase invoice',
+      numberLabel: 'Invoice No.',
+      instruction: 'Please confirm receipt of the following supplies.',
+      signatureInstruction: 'Please confirm receipt of the following supplies.',
+      showPaybill: false,
+      excelSubtitle: 'Purchase Invoice',
+      worksheetName: 'Invoice',
+    };
+  }
+  return {
+    headerBadge: 'INVOICE',
+    chekimaTitle: 'Invoice',
+    displayType: 'Sales invoice',
+    numberLabel: 'Invoice No.',
+    instruction: 'Please receive the following goods in good order and condition',
+    signatureInstruction: 'Please receive the following goods in good order and condition.',
+    showPaybill: true,
+    excelSubtitle: 'Tax Invoice',
+    worksheetName: 'Invoice',
+  };
+}
+
 function money2(n: number) {
   return Number(n || 0).toLocaleString('en-KE', {
     minimumFractionDigits: 2,
@@ -187,6 +241,7 @@ export class ExportService {
             createdBy: { select: { firstName: true, lastName: true } },
           },
         },
+        originalInvoice: { select: { id: true, invoiceNumber: true } },
       },
     });
     if (!invoice) throw new AppError('Invoice not found', 404);
@@ -196,6 +251,7 @@ export class ExportService {
   static async generateInvoicePDF(invoice: NonNullable<InvoiceWithRelations>): Promise<Buffer> {
     const company = await resolveCompanyDocHeader(invoice.companyId);
     const { vatRate } = company;
+    const presentation = invoiceDocumentPresentation(invoice.type);
     const money = (n: number) =>
       Math.round(n).toLocaleString('en-KE', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
@@ -204,7 +260,10 @@ export class ExportService {
       invoice.type === 'SALES' ? await creditedAmountForInvoice(prisma, invoice.id) : 0;
     const balanceDue = computeInvoiceBalanceDue(invoice, credited);
 
-    if (invoice.type === 'SALES' && isChekimaDocCompany(company.slug)) {
+    if (
+      (invoice.type === 'SALES' || invoice.type === 'CREDIT_NOTE') &&
+      isChekimaDocCompany(company.slug)
+    ) {
       const customer = invoice.customer;
       const preparedBy = personName(
         invoice.createdBy || invoice.salesOrder?.salesPerson || invoice.salesOrder?.createdBy
@@ -215,9 +274,24 @@ export class ExportService {
         rate: money2(Number(item.unitPrice)),
         amount: money2(Number(item.totalPrice)),
       }));
+      const chekimaRefs =
+        invoice.type === 'CREDIT_NOTE'
+          ? [
+              { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
+              { label: 'Credit Note No.', value: invoice.invoiceNumber },
+              {
+                label: 'Original Invoice',
+                value: invoice.originalInvoice?.invoiceNumber || '—',
+              },
+            ]
+          : [
+              { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
+              { label: 'Invoice No.', value: invoice.invoiceNumber },
+              { label: 'Order / LPO', value: invoice.customerPoNumber || '—' },
+            ];
       return renderChekimaPdf({
         company,
-        docTitle: 'Invoice',
+        docTitle: presentation.chekimaTitle,
         docNo: invoice.invoiceNumber,
         docDate: invoice.invoiceDate,
         customerName: customer?.name || '-',
@@ -230,15 +304,11 @@ export class ExportService {
         taxAmount: Number(invoice.taxAmount),
         totalAmount: Number(invoice.totalAmount),
         paidAmount: Number(invoice.paidAmount),
-        balanceDue,
+        balanceDue: invoice.type === 'CREDIT_NOTE' ? Number(invoice.totalAmount) : balanceDue,
         vatRate,
         preparedBy,
         authorizedBy: preparedBy,
-        refs: [
-          { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
-          { label: 'Invoice No.', value: invoice.invoiceNumber },
-          { label: 'Order / LPO', value: invoice.customerPoNumber || '—' },
-        ],
+        refs: chekimaRefs,
       });
     }
 
@@ -260,28 +330,35 @@ export class ExportService {
         party && 'phone' in party && party.phone ? `Tel: ${party.phone}` : null;
       const partyAddress = [location, phone].filter(Boolean).join(', ');
 
-      let y = drawAmazonStyleHeader(doc, company, 'INVOICE', {
-        showPaybill: invoice.type !== 'PURCHASE',
+      let y = drawAmazonStyleHeader(doc, company, presentation.headerBadge, {
+        showPaybill: presentation.showPaybill,
       });
-      y = drawPartyAndRefs(doc, y, party?.name || 'N/A', partyAddress, [
-        { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
-        { label: 'Invoice No.', value: invoice.invoiceNumber },
-        {
-          label: invoice.type === 'SALES' ? 'Order / LPO' : 'Due date',
-          value:
-            invoice.type === 'SALES'
-              ? invoice.customerPoNumber || '—'
-              : invoice.dueDate
-                ? invoice.dueDate.toLocaleDateString('en-KE')
-                : '—',
-        },
-      ]);
+      const refRows =
+        invoice.type === 'CREDIT_NOTE'
+          ? [
+              { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
+              { label: presentation.numberLabel, value: invoice.invoiceNumber },
+              {
+                label: 'Original Invoice',
+                value: invoice.originalInvoice?.invoiceNumber || '—',
+              },
+            ]
+          : [
+              { label: 'Date', value: invoice.invoiceDate.toLocaleDateString('en-KE') },
+              { label: presentation.numberLabel, value: invoice.invoiceNumber },
+              {
+                label: invoice.type === 'SALES' ? 'Order / LPO' : 'Due date',
+                value:
+                  invoice.type === 'SALES'
+                    ? invoice.customerPoNumber || '—'
+                    : invoice.dueDate
+                      ? invoice.dueDate.toLocaleDateString('en-KE')
+                      : '—',
+              },
+            ];
+      y = drawPartyAndRefs(doc, y, party?.name || 'N/A', partyAddress, refRows);
 
-      y = drawInstructionLine(
-        doc,
-        y,
-        'Please receive the following goods in good order and condition'
-      );
+      y = drawInstructionLine(doc, y, presentation.instruction);
 
       const rows = invoice.items.map((item) => ({
         qty: String(Number(item.quantity)),
@@ -290,7 +367,8 @@ export class ExportService {
         total: money(Number(item.totalPrice)),
       }));
 
-      const totalLines = credited > 0.009 ? 6 : 5;
+      const isCreditNote = invoice.type === 'CREDIT_NOTE';
+      const totalLines = isCreditNote ? 3 : credited > 0.009 ? 6 : 5;
       const closingH = tableClosingHeight(totalLines, Boolean(invoice.notes));
       y = drawDocTable(
         doc,
@@ -311,20 +389,34 @@ export class ExportService {
       );
 
       y = ensureDocSpace(doc, y, closingH);
-      y = drawMoneyTotals(doc, y, [
-        { label: 'Subtotal', value: `KES ${money(Number(invoice.subtotal))}` },
-        { label: `VAT (${vatRate}%)`, value: `KES ${money(Number(invoice.taxAmount))}` },
-        { label: 'Total', value: `KES ${money(Number(invoice.totalAmount))}`, bold: true },
-        { label: 'Paid', value: `KES ${money(Number(invoice.paidAmount))}` },
-        ...(credited > 0.009
-          ? [{ label: 'Credited (returns)', value: `KES ${money(credited)}` }]
-          : []),
-        {
-          label: 'Balance due',
-          value: `KES ${money(balanceDue)}`,
-          bold: true,
-        },
-      ]);
+      y = drawMoneyTotals(
+        doc,
+        y,
+        isCreditNote
+          ? [
+              { label: 'Subtotal', value: `KES ${money(Number(invoice.subtotal))}` },
+              { label: `VAT (${vatRate}%)`, value: `KES ${money(Number(invoice.taxAmount))}` },
+              {
+                label: 'Credit amount',
+                value: `KES ${money(Number(invoice.totalAmount))}`,
+                bold: true,
+              },
+            ]
+          : [
+              { label: 'Subtotal', value: `KES ${money(Number(invoice.subtotal))}` },
+              { label: `VAT (${vatRate}%)`, value: `KES ${money(Number(invoice.taxAmount))}` },
+              { label: 'Total', value: `KES ${money(Number(invoice.totalAmount))}`, bold: true },
+              { label: 'Paid', value: `KES ${money(Number(invoice.paidAmount))}` },
+              ...(credited > 0.009
+                ? [{ label: 'Credited (returns)', value: `KES ${money(credited)}` }]
+                : []),
+              {
+                label: 'Balance due',
+                value: `KES ${money(balanceDue)}`,
+                bold: true,
+              },
+            ]
+      );
 
       if (invoice.notes) {
         doc.font('Helvetica').fontSize(8).fillColor(company.primaryColor || DOC_BLUE).text(`Notes: ${invoice.notes}`, PAGE_LEFT, y, {
@@ -335,7 +427,7 @@ export class ExportService {
       }
 
       drawSignatureBlock(doc, y + 8, {
-        instruction: 'Please receive the following goods in good order and condition.',
+        instruction: presentation.signatureInstruction,
         confirmLabel: 'Confirmed by:',
         receiveLabel: 'Received by:',
       });
@@ -912,24 +1004,26 @@ export class ExportService {
 
   static async generateInvoiceExcel(invoice: NonNullable<InvoiceWithRelations>): Promise<Buffer> {
     const company = await resolveCompanyDocHeader(invoice.companyId);
+    const presentation = invoiceDocumentPresentation(invoice.type);
 
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Invoice');
+    const sheet = workbook.addWorksheet(presentation.worksheetName);
     const startRow = addExcelCompanyLetterhead(
       workbook,
       sheet,
       company,
-      `${company.name} — Tax Invoice`,
+      `${company.name} — ${presentation.excelSubtitle}`,
       'E',
-      { showPaybill: invoice.type !== 'PURCHASE' }
+      { showPaybill: presentation.showPaybill }
     );
 
-    sheet.getCell(`A${startRow}`).value = 'Invoice #';
+    sheet.getCell(`A${startRow}`).value =
+      invoice.type === 'CREDIT_NOTE' ? 'Credit note #' : 'Invoice #';
     sheet.getCell(`B${startRow}`).value = invoice.invoiceNumber;
     sheet.getCell(`A${startRow + 1}`).value = 'Date';
     sheet.getCell(`B${startRow + 1}`).value = invoice.invoiceDate;
     sheet.getCell(`A${startRow + 2}`).value = 'Type';
-    sheet.getCell(`B${startRow + 2}`).value = invoice.type;
+    sheet.getCell(`B${startRow + 2}`).value = presentation.displayType;
     sheet.getCell(`A${startRow + 3}`).value = 'Status';
     sheet.getCell(`B${startRow + 3}`).value = invoice.status;
     sheet.getCell(`A${startRow + 4}`).value = 'LPO / Customer PO';
@@ -1281,7 +1375,7 @@ export class ExportService {
       totalBalance += balance;
       return {
         doc: inv.invoiceNumber,
-        type: String(inv.type).replace(/_/g, ' '),
+        type: invoiceDocumentPresentation(String(inv.type)).displayType,
         party: inv.customer?.name || inv.supplier?.name || '',
         vat: this.invoiceListVatLabel(inv),
         date: new Date(inv.invoiceDate).toLocaleDateString('en-KE'),

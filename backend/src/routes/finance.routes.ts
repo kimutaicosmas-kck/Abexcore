@@ -126,7 +126,14 @@ function mapInvoiceDraftItems(items: InvoiceDraftItem[] | undefined, vatRate: nu
 }
 
 function draftInvoiceNumber(type: 'SALES' | 'PURCHASE' | 'CREDIT_NOTE' | 'DEBIT_NOTE') {
-  const prefix = type === 'SALES' || type === 'CREDIT_NOTE' ? 'DRAFT-INV' : 'DRAFT-PINV';
+  const prefix =
+    type === 'CREDIT_NOTE'
+      ? 'DRAFT-CN'
+      : type === 'DEBIT_NOTE'
+        ? 'DRAFT-DN'
+        : type === 'PURCHASE'
+          ? 'DRAFT-PINV'
+          : 'DRAFT-INV';
   return `${prefix}-${Date.now()}`;
 }
 

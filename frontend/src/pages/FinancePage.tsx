@@ -97,8 +97,15 @@ const TYPE_FILTER = [
   { value: 'PURCHASE', label: 'Purchase invoice' },
 ];
 
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  SALES: 'Sales invoice',
+  CREDIT_NOTE: 'Credit note',
+  PURCHASE: 'Purchase invoice',
+  DEBIT_NOTE: 'Debit note',
+};
+
 function invoiceTypeLabel(type: string) {
-  return type.replace(/_/g, ' ');
+  return INVOICE_TYPE_LABELS[type] || type.replace(/_/g, ' ');
 }
 
 function invoiceTypeBadgeVariant(type: string): 'success' | 'info' | 'warning' | 'default' {
@@ -1591,7 +1598,9 @@ export function FinancePage() {
         }}
         title={
           invoiceEditMode
-            ? 'Adjust Invoice'
+            ? invoiceDetail?.type === 'CREDIT_NOTE'
+              ? 'Adjust Credit Note'
+              : 'Adjust Invoice'
             : invoiceDetail
               ? invoiceDetail.type === 'CREDIT_NOTE'
                 ? `Credit Note ${invoiceDetail.invoiceNumber}`
@@ -1607,7 +1616,7 @@ export function FinancePage() {
             onCancel={() => setInvoiceEditMode(false)}
           />
         ) : detailLoading ? (
-          <div className="py-12 text-center text-sm text-slate-500">Loading invoice…</div>
+          <div className="py-12 text-center text-sm text-slate-500">Loading…</div>
         ) : invoiceDetail ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
