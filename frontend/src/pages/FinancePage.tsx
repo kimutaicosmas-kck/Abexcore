@@ -1623,8 +1623,8 @@ export function FinancePage() {
       <Modal
         open={paymentModalOpen}
         onClose={() => { setPaymentModalOpen(false); setPaymentForInvoiceId(undefined); }}
-        title="Record Payment"
-        size="lg"
+        title="Record payment"
+        size="xl"
       >
         <PaymentForm
           invoiceId={paymentForInvoiceId}
